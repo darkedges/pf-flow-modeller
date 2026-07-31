@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PF Flow Modeller — design</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ground:#E9EDF1;
+  --surface:#FFFFFF;
+  --surface-2:#F5F7F9;
+  --ink:#0F1F2C;
+  --ink-2:#3D5163;
+  --ink-3:#78899A;
+  --rule:#CBD5DE;
+  --rule-soft:#E1E8ED;
+  --signal:#C4006B;
+  --signal-wash:#FBE8F1;
+  --pass:#0E7561;
+  --fail:#AF3418;
+  --warn:#8A6100;
+  --shadow:0 1px 0 rgba(15,31,44,.06), 0 8px 24px -18px rgba(15,31,44,.5);
+  --display:'Archivo',system-ui,sans-serif;
+  --body:'IBM Plex Sans',system-ui,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--ground);color:var(--ink);
+  font-family:var(--body);font-size:13px;line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit}
+.eyebrow{
+  font-family:var(--display);font-weight:600;font-size:10px;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);
+}
+.mono{font-family:var(--mono)}
+
+/* ---------- shell ---------- */
+.app{
+  height:100vh;display:grid;
+  grid-template-rows:auto minmax(0,1fr) auto;
+}
+.bar{
+  display:flex;align-items:center;gap:18px;
+  padding:10px 16px;background:var(--surface);
+  border-bottom:1px solid var(--rule);
+}
+.brand{display:flex;align-items:baseline;gap:10px;margin-right:4px}
+.brand b{font-family:var(--display);font-weight:700;font-size:15px;letter-spacing:-.01em}
+.brand span{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.ctl{display:flex;align-items:center;gap:7px}
+.ctl label{font-family:var(--display);font-weight:600;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+select{
+  font-family:var(--mono);font-size:12px;padding:5px 8px;
+  background:var(--surface-2);border:1px solid var(--rule);border-radius:3px;color:var(--ink);
+}
+.run{
+  margin-left:auto;display:inline-flex;align-items:center;gap:8px;
+  background:var(--ink);color:#fff;border:0;border-radius:3px;
+  padding:8px 15px;font-family:var(--display);font-weight:600;font-size:12px;
+  letter-spacing:.04em;cursor:pointer;
+}
+.run:hover{background:#1c3away}
+.run .dot{width:6px;height:6px;border-radius:50%;background:var(--signal)}
+
+.main{display:grid;grid-template-columns:216px minmax(0,1fr) 392px;min-height:0}
+.rail,.inspector{background:var(--surface);min-height:0;overflow:auto}
+.rail{border-right:1px solid var(--rule)}
+.inspector{border-left:1px solid var(--rule);display:flex;flex-direction:column}
+
+/* ---------- rail ---------- */
+.rail-sec{padding:14px 14px 6px}
+.rail-sec+.rail-sec{border-top:1px solid var(--rule-soft)}
+.rail-sec>.eyebrow{display:block;margin-bottom:8px}
+.rail-item{
+  display:flex;align-items:center;gap:8px;width:100%;text-align:left;
+  padding:5px 7px;border:0;background:none;border-radius:3px;cursor:pointer;
+  font-family:var(--mono);font-size:11.5px;color:var(--ink-2);
+}
+.rail-item:hover{background:var(--surface-2)}
+.rail-item.on{background:var(--ink);color:#fff}
+.rail-item .tick{width:3px;height:13px;border-radius:2px;background:var(--rule);flex:none}
+.rail-item.on .tick{background:var(--signal)}
+.rail-item.lineage .tick{background:var(--signal)}
+
+/* ---------- canvas ---------- */
+.canvas-wrap{min-height:0;display:flex;flex-direction:column;background:var(--ground)}
+.canvas-head{
+  display:flex;align-items:center;gap:12px;padding:9px 16px;
+  border-bottom:1px solid var(--rule);background:var(--surface-2);
+}
+.legend{margin-left:auto;display:flex;gap:14px;align-items:center}
+.legend i{display:inline-block;width:14px;height:0;border-top:2px solid var(--ink-3);vertical-align:middle;margin-right:5px}
+.legend i.dash{border-top-style:dashed}
+.legend i.sig{border-top-color:var(--signal)}
+.legend span{font-size:10.5px;color:var(--ink-3);font-family:var(--display);font-weight:500;letter-spacing:.06em;text-transform:uppercase}
+.board-scroll{overflow:auto;flex:1;min-height:0;
+  background-image:linear-gradient(var(--rule-soft) 1px,transparent 1px),linear-gradient(90deg,var(--rule-soft) 1px,transparent 1px);
+  background-size:28px 28px;background-position:-1px -1px;
+}
+.board{position:relative;width:1160px;height:440px;margin:18px}
+.board svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.node{
+  position:absolute;width:152px;background:var(--surface);
+  border:1px solid var(--rule);border-radius:4px;box-shadow:var(--shadow);
+  padding:9px 10px;cursor:pointer;text-align:left;
+}
+.node:hover{border-color:var(--ink-3)}
+.node .kind{display:block;font-family:var(--display);font-weight:600;font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);margin-bottom:3px}
+.node .nm{display:block;font-family:var(--mono);font-size:11.5px;font-weight:500;color:var(--ink);word-break:break-word}
+.node .meta{display:block;margin-top:5px;font-size:10.5px;color:var(--ink-3)}
+.node.sel{border-color:var(--ink);box-shadow:0 0 0 2px rgba(15,31,44,.12),var(--shadow)}
+.node.lit{border-color:var(--signal);background:var(--signal-wash)}
+.node.lit .kind{color:var(--signal)}
+.node .badge{
+  position:absolute;top:-8px;right:-8px;width:17px;height:17px;border-radius:50%;
+  background:var(--fail);color:#fff;font-family:var(--display);font-weight:700;font-size:10px;
+  display:grid;place-items:center;
+}
+.node .badge.w{background:var(--warn)}
+.edge{fill:none;stroke:var(--ink-3);stroke-width:1.5}
+.edge.dash{stroke-dasharray:4 4}
+.edge.lit{stroke:var(--signal);stroke-width:2.5}
+.jn{fill:var(--ink-3)}
+.jn.lit{fill:var(--signal)}
+
+/* ---------- inspector ---------- */
+.tabs{display:flex;border-bottom:1px solid var(--rule);background:var(--surface-2);flex:none}
+.tab{
+  flex:1;padding:10px 6px;background:none;border:0;border-bottom:2px solid transparent;
+  font-family:var(--display);font-weight:600;font-size:10.5px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--ink-3);cursor:pointer;
+}
+.tab.on{color:var(--ink);border-bottom-color:var(--signal);background:var(--surface)}
+.panel{padding:14px;overflow:auto;flex:1;min-height:0}
+.panel h3{
+  margin:0 0 2px;font-family:var(--display);font-size:14px;font-weight:700;letter-spacing:-.01em;
+}
+.panel .sub{color:var(--ink-3);font-family:var(--mono);font-size:11px;margin-bottom:14px}
+.fset{border:1px solid var(--rule-soft);border-radius:4px;margin-bottom:12px;overflow:hidden}
+.fset>.eyebrow{display:block;padding:7px 10px;background:var(--surface-2);border-bottom:1px solid var(--rule-soft)}
+.frow{display:grid;grid-template-columns:104px 1fr;gap:8px;padding:7px 10px;border-bottom:1px solid var(--rule-soft)}
+.frow:last-child{border-bottom:0}
+.frow dt{font-size:11px;color:var(--ink-3)}
+.frow dd{margin:0;font-family:var(--mono);font-size:11.5px;word-break:break-word}
+.pill{
+  display:inline-block;padding:1px 6px;border-radius:2px;font-family:var(--display);
+  font-weight:600;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;
+  background:var(--surface-2);border:1px solid var(--rule);color:var(--ink-2);
+}
+.pill.sig{background:var(--signal-wash);border-color:#F0BBD6;color:var(--signal)}
+.pill.pass{background:#E4F2EE;border-color:#B6DBD1;color:var(--pass)}
+.pill.fail{background:#FBEAE5;border-color:#EEC5B8;color:var(--fail)}
+.pill.warn{background:#F8F0DC;border-color:#E4D2A6;color:var(--warn)}
+.code{
+  font-family:var(--mono);font-size:11.5px;background:var(--surface-2);
+  border:1px solid var(--rule-soft);border-radius:3px;padding:8px 10px;
+  white-space:pre-wrap;word-break:break-word;color:var(--ink);
+}
+.code .k{color:var(--ink-3)}
+.code .s{color:var(--signal)}
+.hint{font-size:11px;color:var(--ink-3);margin:6px 0 0}
+.claim{
+  display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:3px;
+  background:none;cursor:pointer;font-family:var(--mono);font-size:11.5px;border-left:2px solid transparent;
+}
+.claim:hover{background:var(--surface-2)}
+.claim.on{background:var(--signal-wash);border-left-color:var(--signal)}
+.claim .cn{color:var(--ink-2);min-width:78px}
+.claim .cv{color:var(--ink);word-break:break-all}
+.traceable{border-left:2px solid var(--rule)}
+
+/* lineage ladder — signature element */
+.ladder{position:relative;padding-left:26px;margin-top:6px}
+.ladder::before{content:"";position:absolute;left:7px;top:8px;bottom:8px;width:2px;background:var(--signal)}
+.rung{position:relative;padding:0 0 16px}
+.rung::before{
+  content:"";position:absolute;left:-23px;top:6px;width:10px;height:10px;border-radius:50%;
+  background:var(--surface);border:2px solid var(--signal);
+}
+.rung .where{font-family:var(--display);font-weight:600;font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--signal)}
+.rung .what{font-family:var(--mono);font-size:11.5px;margin:2px 0 3px;word-break:break-word}
+.rung .why{font-size:11px;color:var(--ink-3)}
+.empty{padding:26px 4px;color:var(--ink-3);font-size:12px}
+
+/* ---------- drawer ---------- */
+.drawer{background:var(--surface);border-top:1px solid var(--rule);max-height:250px;display:flex;flex-direction:column}
+.drawer-head{display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:1px solid var(--rule-soft)}
+.steps{display:flex;gap:0;overflow-x:auto;padding:10px 16px;border-bottom:1px solid var(--rule-soft)}
+.step{
+  flex:none;position:relative;display:flex;flex-direction:column;gap:3px;
+  padding:6px 12px 6px 10px;border:0;background:none;cursor:pointer;text-align:left;
+  border-left:2px solid var(--rule-soft);min-width:118px;
+}
+.step .n{font-family:var(--mono);font-size:10px;color:var(--ink-3)}
+.step .t{font-size:11px;color:var(--ink-2);line-height:1.3}
+.step.on{background:var(--surface-2);border-left-color:var(--ink)}
+.step.lit{border-left-color:var(--signal)}
+.step.lit .t{color:var(--signal)}
+.step.err{border-left-color:var(--fail)}
+.step.err .t{color:var(--fail)}
+.step.skip{opacity:.42}
+.frames{display:grid;grid-template-columns:1fr 1fr;gap:0;overflow:auto;min-height:0}
+.frame{padding:11px 16px;border-right:1px solid var(--rule-soft)}
+.frame:last-child{border-right:0}
+.frame>.eyebrow{display:block;margin-bottom:7px}
+.attr{display:flex;gap:8px;padding:2px 0;font-family:var(--mono);font-size:11px}
+.attr .an{color:var(--ink-3);min-width:96px;flex:none}
+.attr .av{color:var(--ink);word-break:break-all}
+.attr.add .an{color:var(--signal)}
+.attr.add .av{color:var(--signal)}
+.attr.drop{opacity:.75}
+.attr.drop .av{text-decoration:line-through;color:var(--fail)}
+.note{margin-top:9px;font-size:11px;color:var(--ink-2);border-left:2px solid var(--rule);padding-left:9px}
+.note.err{border-left-color:var(--fail);color:var(--fail)}
+.note.warn{border-left-color:var(--warn);color:var(--warn)}
+
+.statusbar{display:flex;gap:16px;align-items:center;padding:6px 16px;background:var(--ink);color:#9FB2C2;font-family:var(--mono);font-size:10.5px}
+.statusbar b{color:#fff;font-weight:500}
+.statusbar .sp{margin-left:auto}
+
+@media (max-width:1080px){
+  .main{grid-template-columns:1fr}
+  .rail{display:none}
+  .inspector{border-left:0;border-top:1px solid var(--rule);max-height:340px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .node,.edge,.claim{transition:all .16s ease}
+}
+:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="bar">
+    <div class="brand"><b>Flow Modeller</b><span>darkedges-pf.workspace</span></div>
+    <div class="ctl">
+      <label for="client">Client</label>
+      <select id="client">
+        <option>payments-spa</option>
+        <option>batch-recon</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <label for="persona">Persona</label>
+      <select id="persona">
+        <option value="A">a.rahman — staff</option>
+        <option value="B">c.mendez — contractor</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <label for="ip">Source IP</label>
+      <select id="ip"><option>203.0.113.24</option></select>
+    </div>
+    <button class="run"><span class="dot"></span>Run simulation</button>
+  </header>
+
+  <div class="main">
+
+    <nav class="rail" aria-label="Workspace inventory">
+      <div class="rail-sec">
+        <span class="eyebrow">Data sources</span>
+        <button class="rail-item" data-node="ldap"><span class="tick"></span>corp-ldap</button>
+        <button class="rail-item"><span class="tick"></span>hr-jdbc</button>
+      </div>
+      <div class="rail-sec">
+        <span class="eyebrow">Adapters</span>
+        <button class="rail-item" data-node="adapter"><span class="tick"></span>HTMLForm-Corp</button>
+        <button class="rail-item"><span class="tick"></span>PingID-MFA</button>
+      </div>
+      <div class="rail-sec">
+        <span class="eyebrow">Policies</span>
+        <button class="rail-item" data-node="policy"><span class="tick"></span>policy-corp-web</button>
+        <button class="rail-item" data-node="contract"><span class="tick"></span>apc-payments</button>
+      </div>
+      <div class="rail-sec">
+        <span class="eyebrow">Token managers</span>
+        <button class="rail-item" data-node="atmjwt"><span class="tick"></span>atm-jwt-payments</button>
+        <button class="rail-item" data-node="atmopaque"><span class="tick"></span>atm-opaque-internal</button>
+        <button class="rail-item" data-node="oidc"><span class="tick"></span>oidc-payments</button>
+      </div>
+      <div class="rail-sec">
+        <span class="eyebrow">Clients</span>
+        <button class="rail-item" data-node="client"><span class="tick"></span>payments-spa</button>
+        <button class="rail-item"><span class="tick"></span>batch-recon</button>
+      </div>
+    </nav>
+
+    <section class="canvas-wrap">
+      <div class="canvas-head">
+        <span class="eyebrow">policy-corp-web → atm-jwt-payments</span>
+        <div class="legend">
+          <span><i></i>Contract flow</span>
+          <span><i class="dash"></i>Attribute source</span>
+          <span><i class="sig"></i>Traced claim</span>
+        </div>
+      </div>
+      <div class="board-scroll">
+        <div class="board" id="board">
+          <svg id="wires" viewBox="0 0 1160 440" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+    </section>
+
+    <aside class="inspector">
+      <div class="tabs">
+        <button class="tab on" data-tab="config">Config</button>
+        <button class="tab" data-tab="token">Token</button>
+        <button class="tab" data-tab="lineage">Lineage</button>
+      </div>
+      <div class="panel" id="panel"></div>
+    </aside>
+  </div>
+
+  <div class="drawer">
+    <div class="drawer-head">
+      <span class="eyebrow">Simulation trace</span>
+      <span class="pill" id="runpill">12 steps</span>
+      <span class="hint" id="runhint" style="margin:0"></span>
+    </div>
+    <div class="steps" id="steps"></div>
+    <div class="frames" id="frames"></div>
+  </div>
+
+  <div class="statusbar">
+    <span>workspace <b>darkedges-pf</b></span>
+    <span>seed <b>0x5F3A</b></span>
+    <span>engine <b>ognl-lite</b></span>
+    <span class="sp">offline · nothing leaves this browser</span>
+  </div>
+</div>
+
+<script>
+/* ============ layout ============ */
+const NODES=[
+ {id:'client',   kind:'Client',              nm:'payments-spa',       meta:'auth code + PKCE',      x:20,  y:26},
+ {id:'policy',   kind:'Authn policy',        nm:'policy-corp-web',    meta:'1 selector · 2 branches',x:212, y:26},
+ {id:'adapter',  kind:'IdP adapter',         nm:'HTMLForm-Corp',      meta:'3 attributes',          x:404, y:26},
+ {id:'contract', kind:'Policy contract',     nm:'apc-payments',       meta:'4 attributes',          x:596, y:26},
+ {id:'grant',    kind:'Persistent grant',    nm:'grant-contract',     meta:'2 core · 2 extended',   x:788, y:26, badge:'!',bw:true},
+ {id:'ldap',     kind:'Data store',          nm:'corp-ldap',          meta:'LDAP · 8 records',      x:404, y:186},
+ {id:'map',      kind:'Access token mapping',nm:'payments-spa → jwt', meta:'client override',       x:788, y:186},
+ {id:'atmjwt',   kind:'Token manager',       nm:'atm-jwt-payments',   meta:'JWT · RS256 · 900s',    x:980, y:186},
+ {id:'oidc',     kind:'OIDC policy',         nm:'oidc-payments',      meta:'scope → claims',        x:788, y:326},
+ {id:'atmopaque',kind:'Token manager',       nm:'atm-opaque-internal',meta:'reference · 3600s',     x:980, y:326}
+];
+const NW=152,NH=74;
+const EDGES=[
+ {f:'client',t:'policy'},{f:'policy',t:'adapter'},{f:'adapter',t:'contract'},
+ {f:'contract',t:'grant'},{f:'ldap',t:'adapter',dash:true},{f:'grant',t:'map'},
+ {f:'ldap',t:'map',dash:true},{f:'map',t:'atmjwt'},{f:'map',t:'oidc'},{f:'oidc',t:'atmopaque'}
+];
+const N=id=>NODES.find(n=>n.id===id);
+
+function path(e){
+  const a=N(e.f),b=N(e.t);
+  const ax=a.x+NW,ay=a.y+NH/2,bx=b.x,by=b.y+NH/2;
+  if(Math.abs(a.y-b.y)<4) return `M${ax} ${ay} H${bx}`;                 // straight
+  if(Math.abs(a.x-b.x)<4){                                              // vertical stack
+    const dir=b.y>a.y?1:-1, sy=a.y+(dir>0?NH:0), ey=b.y+(dir>0?0:NH);
+    return `M${a.x+NW/2} ${sy} V${ey}`;
+  }
+  const mid=ax+(bx-ax)/2;                                               // orthogonal dogleg
+  return `M${ax} ${ay} H${mid} V${by} H${bx}`;
+}
+function drawWires(lit){
+  const svg=document.getElementById('wires');
+  svg.innerHTML=EDGES.map(e=>{
+    const on=lit&&lit.includes(e.f)&&lit.includes(e.t);
+    return `<path class="edge${e.dash?' dash':''}${on?' lit':''}" d="${path(e)}"/>`;
+  }).join('')+NODES.map(n=>{
+    const on=lit&&lit.includes(n.id);
+    return `<circle class="jn${on?' lit':''}" cx="${n.x+NW}" cy="${n.y+NH/2}" r="2.5"/>`;
+  }).join('');
+}
+function drawNodes(){
+  const b=document.getElementById('board');
+  b.querySelectorAll('.node').forEach(n=>n.remove());
+  NODES.forEach(n=>{
+    const el=document.createElement('button');
+    el.className='node';el.dataset.id=n.id;
+    el.style.left=n.x+'px';el.style.top=n.y+'px';
+    el.innerHTML=`<span class="kind">${n.kind}</span><span class="nm">${n.nm}</span><span class="meta">${n.meta}</span>`
+      +(n.badge?`<span class="badge${n.bw?' w':''}">${n.badge}</span>`:'');
+    el.onclick=()=>{state.node=n.id;state.tab='config';render();};
+    b.appendChild(el);
+  });
+}
+
+/* ============ example workspace data ============ */
+const CONFIG={
+ client:{h:'payments-spa',s:'client · public',rows:[
+   ['Client ID','payments-spa'],['Authentication','<span class="pill">none + PKCE S256</span>'],
+   ['Grant types','authorization_code<br>refresh_token'],
+   ['Redirect URIs','https://pay.darkedges.com/cb'],
+   ['Allowed scopes','openid profile payments.read payments.write'],
+   ['Token manager','atm-jwt-payments <span class="pill">default</span>'],
+   ['OIDC policy','oidc-payments'],
+   ['Restricted to APC','apc-payments']
+ ]},
+ policy:{h:'policy-corp-web',s:'authentication policy',rows:[
+   ['Root','CIDR selector <span class="mono">corp-egress</span>'],
+   ['Yes →','HTMLForm-Corp → <span class="mono">apc-payments</span>'],
+   ['No →','PingID-MFA → HTMLForm-Corp → <span class="mono">apc-payments</span>'],
+   ['Fail →','Done — <span class="mono">access_denied</span>']
+ ],extra:`<div class="fset"><span class="eyebrow">Selector · corp-egress</span>
+   <div class="frow"><dt>Type</dt><dd>CIDR</dd></div>
+   <div class="frow"><dt>Networks</dt><dd>203.0.113.0/24<br>198.51.100.0/28</dd></div>
+   <div class="frow"><dt>Simulated IP</dt><dd>203.0.113.24 <span class="pill pass">match</span></dd></div></div>`},
+ adapter:{h:'HTMLForm-Corp',s:'IdP adapter · HTML Form',rows:[
+   ['Core attribute','username'],
+   ['Extended','mail, dn'],
+   ['Personas','3 defined']
+ ],extra:`<div class="fset"><span class="eyebrow">Persona · staff (active)</span>
+   <div class="frow"><dt>username</dt><dd>a.rahman</dd></div>
+   <div class="frow"><dt>mail</dt><dd>a.rahman@darkedges.com</dd></div>
+   <div class="frow"><dt>dn</dt><dd>uid=a.rahman,ou=people,dc=darkedges,dc=com</dd></div></div>
+   <p class="hint">Personas are the mock adapter output. Switch persona in the header to re-run the whole trace against different values.</p>`},
+ ldap:{h:'corp-ldap',s:'data store · LDAP',rows:[
+   ['Search base','ou=people,dc=darkedges,dc=com'],
+   ['Filter','(uid=${username})'],
+   ['Attributes','memberOf, dept, employeeType, mail'],
+   ['Mock records','8']
+ ],extra:`<div class="fset"><span class="eyebrow">Record · uid=a.rahman</span>
+   <div class="frow"><dt>memberOf</dt><dd>cn=app-payments-admin,ou=groups,dc=darkedges,dc=com<br>cn=app-payments-reader,ou=groups,dc=darkedges,dc=com<br>cn=all-staff,ou=groups,dc=darkedges,dc=com</dd></div>
+   <div class="frow"><dt>dept</dt><dd>Payments Engineering</dd></div>
+   <div class="frow"><dt>employeeType</dt><dd>permanent</dd></div></div>`},
+ contract:{h:'apc-payments',s:'authentication policy contract',rows:[
+   ['subject','← adapter <span class="mono">username</span>'],
+   ['mail','← adapter <span class="mono">mail</span>'],
+   ['memberOf','← corp-ldap <span class="mono">memberOf</span>'],
+   ['dept','← corp-ldap <span class="mono">dept</span>']
+ ]},
+ grant:{h:'grant-contract',s:'persistent grant',rows:[
+   ['USER_KEY','← <span class="mono">subject</span>'],
+   ['USER_NAME','← <span class="mono">subject</span>'],
+   ['memberOf <span class="pill">ext</span>','← <span class="mono">memberOf</span>'],
+   ['mail <span class="pill">ext</span>','← <span class="mono">mail</span>']
+ ],extra:`<div class="note warn"><b>dept is not mapped into the grant.</b> It resolves on first authentication but is unavailable on refresh_token, because refresh replays the grant rather than the policy.</div>`},
+ map:{h:'payments-spa → atm-jwt-payments',s:'access token mapping · client override',rows:[
+   ['Resolution','client override beats context default']
+ ],extra:`<div class="fset"><span class="eyebrow">Attribute fulfilment</span>
+  <div class="frow"><dt>sub</dt><dd><span class="pill">Persistent grant</span> USER_NAME</dd></div>
+  <div class="frow"><dt>email</dt><dd><span class="pill">Persistent grant</span> mail</dd></div>
+  <div class="frow"><dt>tenant</dt><dd><span class="pill">Text</span> darkedges</dd></div>
+  <div class="frow"><dt>groups</dt><dd><span class="pill sig">Group filter</span> see below</dd></div>
+  <div class="frow"><dt>aud</dt><dd><span class="pill">Expression</span> see below</dd></div>
+ </div>
+ <div class="fset"><span class="eyebrow">Group filter · groups</span>
+  <div class="frow"><dt>Source</dt><dd>persistent grant → memberOf <span class="pill">multi-valued</span></dd></div>
+  <div class="frow"><dt>Pattern</dt><dd class="mono">^cn=app-([\\w-]+),ou=groups,.*$</dd></div>
+  <div class="frow"><dt>Capture group</dt><dd>1</dd></div>
+  <div class="frow"><dt>Non-matching</dt><dd>Discard</dd></div>
+  <div class="frow"><dt>Output</dt><dd>JSON array</dd></div>
+  <div class="frow"><dt>Preview</dt><dd class="mono">["payments-admin","payments-reader"]</dd></div>
+ </div>
+ <div class="fset"><span class="eyebrow">Expression · aud</span></div>
+ <div class="code"><span class="k">#this</span>.get(<span class="s">"resource"</span>) == null
+  ? <span class="s">"https://api.darkedges.com"</span>
+  : <span class="k">#this</span>.get(<span class="s">"resource"</span>).toString()</div>
+ <p class="hint">Evaluates to <span class="mono">https://api.darkedges.com/payments</span> for the current request. Checked by <span class="mono">ognl-lite</span> — verify on a real server before promoting.</p>
+ <div class="fset" style="margin-top:12px"><span class="eyebrow">Issuance criteria</span>
+  <div class="frow"><dt>groups</dt><dd>is not empty → else <span class="mono">access_denied</span></dd></div>
+ </div>`},
+ atmjwt:{h:'atm-jwt-payments',s:'token manager · JWT',rows:[
+   ['Type','<span class="pill">Stateless JWT</span>'],['Algorithm','RS256'],['Key ID','pf-sig-2026a'],
+   ['Lifetime','900s'],['Issuer','https://sso.darkedges.com'],
+   ['Contract','sub, email, tenant, groups, aud']
+ ]},
+ atmopaque:{h:'atm-opaque-internal',s:'token manager · internally managed reference',rows:[
+   ['Type','<span class="pill">Opaque reference</span>'],['Handle length','32'],['Lifetime','3600s'],
+   ['Introspection','attributes released to RS']
+ ],extra:`<p class="hint">Same mapping model, different emission. The simulator shows the introspection response an RS would receive instead of a decoded payload.</p>`},
+ oidc:{h:'oidc-payments',s:'OpenID Connect policy',rows:[
+   ['ID token lifetime','300s'],['UserInfo in ID token','No'],
+   ['openid →','sub'],['profile →','name, email'],['payments.read →','groups <span class="pill">UserInfo only</span>']
+ ]}
+};
+
+const CLAIMS={
+ A:[
+  ['iss','https://sso.darkedges.com'],['sub','a.rahman'],
+  ['aud','https://api.darkedges.com/payments',true],
+  ['client_id','payments-spa'],['scope','openid profile payments.read'],
+  ['groups','["payments-admin","payments-reader"]',true],
+  ['tenant','darkedges',true],['email','a.rahman@darkedges.com',true],
+  ['exp','1785312900'],['iat','1785312000'],['jti','9f2c…a41e']
+ ],B:[]
+};
+const LINEAGE={
+ groups:{nodes:['adapter','ldap','contract','grant','map','atmjwt'],steps:[3,4,5,6,9,10],rungs:[
+  ['Step 3 · Adapter','dn = uid=a.rahman,ou=people,dc=darkedges,dc=com','Persona "staff" supplied the DN used as the lookup key.'],
+  ['Step 4 · corp-ldap','memberOf[3]','Filter (uid=a.rahman) matched one record; three DNs returned.'],
+  ['Step 5 · apc-payments','memberOf ← corp-ldap.memberOf','Carried onto the policy contract unchanged.'],
+  ['Step 6 · Persistent grant','memberOf (extended attribute)','Survived into the grant, so it will still resolve on refresh.'],
+  ['Step 9 · Access token mapping','group filter → ["payments-admin","payments-reader"]','Pattern ^cn=app-([\\w-]+),… kept 2 of 3 values; all-staff discarded.'],
+  ['Step 10 · atm-jwt-payments','claim groups','Serialised as a JSON array in the JWT payload.']
+ ]},
+ aud:{nodes:['client','map','atmjwt'],steps:[1,9,10],rungs:[
+  ['Step 1 · Request','resource=https://api.darkedges.com/payments','Resource parameter accepted on the authorization request.'],
+  ['Step 9 · Expression','ognl-lite ternary evaluated','Resource present, so the default audience was not used.'],
+  ['Step 10 · atm-jwt-payments','claim aud','Single-valued audience written to the payload.']
+ ]},
+ tenant:{nodes:['map','atmjwt'],steps:[9,10],rungs:[
+  ['Step 9 · Text source','darkedges','Static value, no upstream dependency.'],
+  ['Step 10 · atm-jwt-payments','claim tenant','']
+ ]},
+ email:{nodes:['adapter','contract','grant','map','atmjwt'],steps:[3,5,6,9,10],rungs:[
+  ['Step 3 · Adapter','mail = a.rahman@darkedges.com','Returned directly by the adapter contract.'],
+  ['Step 5 · apc-payments','mail','No data store lookup needed.'],
+  ['Step 6 · Persistent grant','mail (extended attribute)',''],
+  ['Step 9 · Access token mapping','email ← USER mail','Renamed on fulfilment.'],
+  ['Step 10 · atm-jwt-payments','claim email','']
+ ]}
+};
+
+const A_ADAPTER=[['username','a.rahman'],['mail','a.rahman@darkedges.com'],['dn','uid=a.rahman,ou=people,…']];
+const B_ADAPTER=[['username','c.mendez'],['mail','c.mendez@contractor.darkedges.com'],['dn','uid=c.mendez,ou=contractors,…']];
+
+function baseSteps(p){
+ const staff=p==='A';
+ const adapterOut=staff?A_ADAPTER:B_ADAPTER;
+ const groupsRaw=staff
+   ?[['memberOf','cn=app-payments-admin,…'],['memberOf','cn=app-payments-reader,…'],['memberOf','cn=all-staff,…']]
+   :[['memberOf','cn=all-staff,…'],['memberOf','cn=vendor-acme,…']];
+ const filtered=staff?'["payments-admin","payments-reader"]':'[]';
+ return [
+ {t:'Client & request validation',in:[['grant_type','authorization_code'],['redirect_uri','https://pay.darkedges.com/cb'],['scope','openid profile payments.read'],['resource','https://api.darkedges.com/payments']],
+  out:[['client','payments-spa <span class="pill pass">ok</span>']],note:'PKCE S256 required and present. All requested scopes are allowed for this client.'},
+ {t:'Authentication policy evaluation',in:[['source_ip','203.0.113.24']],
+  out:[['selector corp-egress','Yes'],['branch','HTMLForm-Corp']],note:'IP fell inside 203.0.113.0/24, so the MFA branch was not taken.'},
+ {t:'Adapter response',in:[['persona',staff?'staff':'contractor']],out:adapterOut,add:['username','mail','dn']},
+ {t:'Attribute source lookups',in:[['filter',staff?'(uid=a.rahman)':'(uid=c.mendez)']],
+  out:groupsRaw.concat(staff?[['dept','Payments Engineering']]:[['dept','—']]),add:['memberOf','dept'],
+  note:staff?'One record matched in corp-ldap.':'One record matched; no app-scoped groups on this account.'},
+ {t:'Policy contract fulfilment',in:[['sources','adapter + corp-ldap']],
+  out:[['subject',staff?'a.rahman':'c.mendez'],['mail',adapterOut[1][1]],['memberOf',groupsRaw.length+' values'],['dept',staff?'Payments Engineering':'—']]},
+ {t:'Persistent grant creation',in:[['contract','apc-payments']],
+  out:[['USER_KEY',staff?'a.rahman':'c.mendez'],['USER_NAME',staff?'a.rahman':'c.mendez'],['memberOf',groupsRaw.length+' values'],['mail',adapterOut[1][1]],['dept',staff?'Payments Engineering':'—']],
+  drop:['dept'],noteType:'warn',note:'dept is dropped — it is not in the grant contract, so it will be missing after a refresh.'},
+ {t:'Token request & mapping selection',in:[['client','payments-spa'],['ATM','atm-jwt-payments']],
+  out:[['mapping','client override'],['order','client → APC → default']],note:'A client-specific mapping exists, so the context default was not evaluated.'},
+ {t:'Issuance criteria',in:[['groups (filtered)',filtered]],
+  out:staff?[['groups is not empty','<span class="pill pass">pass</span>']]:[['groups is not empty','<span class="pill fail">fail</span>']],
+  noteType:staff?null:'err',
+  note:staff?'All criteria satisfied.':'Criterion failed — issuance halted with access_denied. Steps 9–12 did not run.',
+  err:!staff},
+ {t:'Access token attribute fulfilment',in:[['grant + context','5 attributes']],
+  out:[['sub','a.rahman'],['email','a.rahman@darkedges.com'],['tenant','darkedges'],['groups',filtered],['aud','https://api.darkedges.com/payments']],add:['groups','tenant','aud']},
+ {t:'Access token emission',in:[['manager','atm-jwt-payments']],
+  out:[['alg','RS256'],['kid','pf-sig-2026a'],['exp','+900s'],['size','642 bytes']],note:'Signature is structurally valid but not verifiable — this is a simulation.'},
+ {t:'ID token generation',in:[['policy','oidc-payments'],['scope','openid profile']],
+  out:[['sub','a.rahman'],['name','Aisha Rahman'],['email','a.rahman@darkedges.com']],
+  note:'groups is flagged UserInfo-only, so it is absent from the ID token.'},
+ {t:'UserInfo response',in:[['token','access token']],out:[['sub','a.rahman'],['email','a.rahman@darkedges.com'],['groups',filtered]]}
+ ];
+}
+
+/* ============ state + render ============ */
+const state={node:'map',tab:'config',step:8,claim:null,persona:'A'};
+const esc=s=>String(s);
+
+function attrRow(a,cls){return `<div class="attr ${cls||''}"><span class="an">${a[0]}</span><span class="av">${a[1]}</span></div>`}
+
+function renderSteps(){
+ const steps=baseSteps(state.persona);
+ const failAt=steps.findIndex(s=>s.err);
+ const lit=state.claim?LINEAGE[state.claim].steps:[];
+ document.getElementById('steps').innerHTML=steps.map((s,i)=>{
+   const n=i+1, skipped=failAt>-1&&n>failAt+1;
+   const cls=['step',state.step===n?'on':'',s.err?'err':'',lit.includes(n)?'lit':'',skipped?'skip':''].join(' ');
+   return `<button class="${cls}" data-step="${n}"><span class="n">${String(n).padStart(2,'0')}</span><span class="t">${s.t}</span></button>`;
+ }).join('');
+ document.querySelectorAll('.step').forEach(b=>b.onclick=()=>{state.step=+b.dataset.step;render();});
+
+ const s=steps[Math.min(state.step,steps.length)-1];
+ const skipped=failAt>-1&&state.step>failAt+1;
+ document.getElementById('runpill').className='pill '+(failAt>-1?'fail':'pass');
+ document.getElementById('runpill').textContent=failAt>-1?'halted at step '+(failAt+1):'12 steps · issued';
+ document.getElementById('runhint').textContent=failAt>-1
+   ?'Contractor persona has no app-scoped groups.'
+   :'Click any claim in the Token tab to trace it back through these steps.';
+
+ document.getElementById('frames').innerHTML= skipped
+  ? `<div class="frame" style="grid-column:1/-1"><span class="eyebrow">Not executed</span><p class="hint">Issuance halted at step ${failAt+1}. Fix the group filter, the criterion, or the persona’s directory record to reach this step.</p></div>`
+  : `<div class="frame"><span class="eyebrow">Entering step ${state.step}</span>${s.in.map(a=>attrRow(a)).join('')}</div>
+     <div class="frame"><span class="eyebrow">Leaving step ${state.step}</span>
+       ${s.out.map(a=>attrRow(a,(s.add||[]).includes(a[0])?'add':(s.drop||[]).includes(a[0])?'drop':'')).join('')}
+       ${s.note?`<div class="note ${s.noteType||''}">${s.note}</div>`:''}</div>`;
+}
+
+function renderPanel(){
+ const p=document.getElementById('panel');
+ if(state.tab==='config'){
+   const c=CONFIG[state.node]||CONFIG.map;
+   p.innerHTML=`<h3>${c.h}</h3><div class="sub">${c.s}</div>
+     <div class="fset">${c.rows.map(r=>`<div class="frow"><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('')}</div>
+     ${c.extra||''}`;
+ } else if(state.tab==='token'){
+   const failed=state.persona==='B';
+   if(failed){
+     p.innerHTML=`<h3>No token issued</h3><div class="sub">halted · step 8</div>
+       <div class="code"><span class="k">error</span>            <span class="s">"access_denied"</span>
+<span class="k">error_description</span>  <span class="s">"issuance criteria not met"</span>
+<span class="k">failed_criterion</span>   groups is not empty
+<span class="k">observed</span>          groups = []</div>
+       <p class="hint">The group filter discarded both of this persona’s DNs: neither matches <span class="mono">^cn=app-…</span>.</p>`;
+   } else {
+     p.innerHTML=`<h3>Access token</h3><div class="sub">atm-jwt-payments · RS256 · 900s</div>
+      <div class="fset"><span class="eyebrow">Decoded payload</span></div>
+      <div class="traceable">${CLAIMS.A.map(c=>`<button class="claim ${state.claim===c[0]?'on':''}" data-claim="${c[0]}" ${LINEAGE[c[0]]?'':'disabled'}>
+        <span class="cn">${c[0]}</span><span class="cv">${c[1]}</span></button>`).join('')}</div>
+      <p class="hint">Traceable claims are highlighted on click. Others are emitted by the token manager itself.</p>
+      <div class="fset" style="margin-top:14px"><span class="eyebrow">Same request · atm-opaque-internal</span>
+        <div class="frow"><dt>access_token</dt><dd>Qk3f9…dW2p <span class="pill">32 chars</span></dd></div>
+        <div class="frow"><dt>introspection</dt><dd>active=true · same 5 attributes released to the RS</dd></div>
+      </div>`;
+     p.querySelectorAll('.claim').forEach(b=>b.onclick=()=>{
+       state.claim=state.claim===b.dataset.claim?null:b.dataset.claim;render();});
+   }
+ } else {
+   if(!state.claim||state.persona==='B'){
+     p.innerHTML=`<h3>Lineage</h3><div class="sub">no claim selected</div>
+       <div class="empty">Open the Token tab and click a claim. Every hop that produced it lights up here, on the canvas, and in the trace below.</div>`;
+   } else {
+     const l=LINEAGE[state.claim];
+     p.innerHTML=`<h3>${state.claim}</h3><div class="sub">${l.rungs.length} hops · origin to claim</div>
+       <div class="ladder">${l.rungs.map(r=>`<div class="rung"><div class="where">${r[0]}</div>
+         <div class="what">${r[1]}</div>${r[2]?`<div class="why">${r[2]}</div>`:''}</div>`).join('')}</div>`;
+   }
+ }
+}
+
+function render(){
+ document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab===state.tab));
+ const lit=state.claim&&state.persona==='A'?LINEAGE[state.claim].nodes:null;
+ drawNodes();drawWires(lit);
+ document.querySelectorAll('.node').forEach(n=>{
+   n.classList.toggle('sel',n.dataset.id===state.node);
+   n.classList.toggle('lit',!!lit&&lit.includes(n.dataset.id));
+ });
+ document.querySelectorAll('.rail-item').forEach(r=>{
+   r.classList.toggle('on',r.dataset.node===state.node);
+   r.classList.toggle('lineage',!!lit&&lit.includes(r.dataset.node));
+   if(r.dataset.node) r.onclick=()=>{state.node=r.dataset.node;state.tab='config';render();};
+ });
+ renderPanel();renderSteps();
+}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{state.tab=t.dataset.tab;render();});
+document.getElementById('persona').onchange=e=>{
+  state.persona=e.target.value;state.claim=null;
+  state.step=state.persona==='B'?8:9;state.tab='token';render();
+};
+document.querySelector('.run').onclick=()=>{state.tab='token';state.claim=null;render();};
+render();
+</script>
+</body>
+</html>
